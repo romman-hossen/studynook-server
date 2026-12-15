@@ -365,6 +365,37 @@ app.put("/api/rooms/:id", verifyToken, async (req, res) => {
   res.send({ message: "Room updated successfully", room: savedRoom });
 });
 
+// Delete a room (owner only)
+app.delete("/api/rooms/:id", verifyToken, async (req, res) => {
+  const id = req.params.id;
+
+  if (!ObjectId.isValid(id)) {
+    return res.status(404).send({ message: "Room not found" });
+  }
+
+  const room = await roomsCollection.findOne({ _id: new ObjectId(id) });
+  if (!room) {
+    return res.status(404).send({ message: "Room not found" });
+  }
+
+  // Only the owner can delete
+  if (room.ownerId !== req.user.id) {
+    return res.status(403).send({ message: "You can only delete your own rooms" });
+  }
+
+  // Remove this room's booking ids from every user ($pull)
+  const roomBookings = await bookingsCollection.find({ roomId: id }).toArray();
+  const bookingIds = roomBookings.map((booking) => booking._id.toString());
+
+  if (bookingIds.length > 0) {
+    await usersCollection.updateMany({}, { $pull: { bookings: { $in: bookingIds } } });
+    await bookingsCollection.deleteMany({ roomId: id });
+  }
+
+  await roomsCollection.deleteOne({ _id: new ObjectId(id) });
+  res.send({ message: "Room deleted successfully" });
+});
+
 // ===============================
 // Insert the room cards into the database the first time
 // ===============================
