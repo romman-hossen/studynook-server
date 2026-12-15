@@ -49,6 +49,36 @@ app.get("/api/rooms/latest", async (req, res) => {
   res.send(rooms);
 });
 
+// All rooms with search and filters
+// Example: /api/rooms?search=pod&amenities=Wi-Fi,Projector&minRate=4&maxRate=10
+app.get("/api/rooms", async (req, res) => {
+  const { search, amenities, minRate, maxRate } = req.query;
+  const query = {};
+
+  // Search by room name ($regex)
+  if (search) {
+    // escape special characters like ( ) . * so the regex does not break
+    const safeSearch = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    query.name = { $regex: safeSearch, $options: "i" };
+  }
+
+  // Filter by amenities ($in)
+  if (amenities) {
+    const amenityList = amenities.split(",");
+    query.amenities = { $in: amenityList };
+  }
+
+  // Filter by hourly rate ($gte / $lte)
+  if (minRate || maxRate) {
+    query.hourlyRate = {};
+    if (minRate) query.hourlyRate.$gte = Number(minRate);
+    if (maxRate) query.hourlyRate.$lte = Number(maxRate);
+  }
+
+  const rooms = await roomsCollection.find(query).sort({ createdAt: -1 }).toArray();
+  res.send(rooms);
+});
+
 // One room by id
 app.get("/api/rooms/:id", async (req, res) => {
   const id = req.params.id;
