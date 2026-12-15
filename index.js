@@ -93,6 +93,11 @@ const isStrongPassword = (password) => {
   return password.length >= 6 && /[A-Z]/.test(password) && /[a-z]/.test(password);
 };
 
+// Today's date as "YYYY-MM-DD"
+const getToday = () => {
+  return new Date().toISOString().slice(0, 10);
+};
+
 // Simple email check: something@something.something
 const isValidEmail = (email) => {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -394,6 +399,99 @@ app.delete("/api/rooms/:id", verifyToken, async (req, res) => {
 
   await roomsCollection.deleteOne({ _id: new ObjectId(id) });
   res.send({ message: "Room deleted successfully" });
+});
+
+// ===============================
+// BOOKING ROUTES
+// ===============================
+
+// Book a room
+app.post("/api/bookings", verifyToken, async (req, res) => {
+  const { roomId, date, startTime, endTime, note } = req.body;
+
+  if (!roomId || !date || !startTime || !endTime) {
+    return res.status(400).send({ message: "Date, start time and end time are required" });
+  }
+
+  // date must look like 2026-12-20 and times like 09:00
+  const timePattern = /^\d{2}:00$/;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !timePattern.test(startTime) || !timePattern.test(endTime)) {
+    return res.status(400).send({ message: "Invalid date or time format" });
+  }
+
+  if (note && String(note).length > 300) {
+    return res.status(400).send({ message: "Special note is too long (max 300 characters)" });
+  }
+
+  if (!ObjectId.isValid(roomId)) {
+    return res.status(404).send({ message: "Room not found" });
+  }
+
+  const room = await roomsCollection.findOne({ _id: new ObjectId(roomId) });
+  if (!room) {
+    return res.status(404).send({ message: "Room not found" });
+  }
+
+  // "09:00" -> 9
+  const startHour = parseInt(startTime);
+  const endHour = parseInt(endTime);
+
+  if (startHour < 8 || endHour > 20 || endHour <= startHour) {
+    return res.status(400).send({ message: "Please choose a valid time between 08:00 and 20:00" });
+  }
+
+  if (date < getToday()) {
+    return res.status(400).send({ message: "Booking date cannot be in the past" });
+  }
+
+  // Conflict check: is there a confirmed booking that overlaps this time?
+  // Two bookings overlap when: oldStart < newEnd AND oldEnd > newStart
+  const conflict = await bookingsCollection.findOne({
+    roomId: roomId,
+    date: date,
+    status: "confirmed",
+    startHour: { $lt: endHour },
+    endHour: { $gt: startHour },
+  });
+
+  if (conflict) {
+    return res.status(409).send({
+      message: `This room is already booked from ${conflict.startTime} to ${conflict.endTime} on that day`,
+    });
+  }
+
+  const user = await usersCollection.findOne({ _id: new ObjectId(req.user.id) });
+
+  const newBooking = {
+    roomId: roomId,
+    roomName: room.name,
+    userId: req.user.id,
+    userName: user?.name || "",
+    userEmail: user?.email || "",
+    date: date,
+    startTime: startTime,
+    endTime: endTime,
+    startHour: startHour,
+    endHour: endHour,
+    totalCost: (endHour - startHour) * room.hourlyRate,
+    note: note ? String(note).trim() : "",
+    status: "confirmed",
+    createdAt: new Date(),
+  };
+
+  const result = await bookingsCollection.insertOne(newBooking);
+  const bookingId = result.insertedId.toString();
+
+  // Room booking count +1 ($inc)
+  await roomsCollection.updateOne({ _id: new ObjectId(roomId) }, { $inc: { bookingCount: 1 } });
+
+  // Save booking id in the user's bookings array ($push)
+  await usersCollection.updateOne(
+    { _id: new ObjectId(req.user.id) },
+    { $push: { bookings: bookingId } }
+  );
+
+  res.status(201).send({ message: "Room booked successfully!", insertedId: bookingId });
 });
 
 // ===============================
