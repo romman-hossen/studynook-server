@@ -12,6 +12,9 @@ const roomsData = require("./rooms.json");
 const app = express();
 const port = process.env.PORT || 5000;
 const clientUrl = process.env.CLIENT_URL || "http://localhost:3000";
+// Base URL Better Auth uses for redirects and callbacks (the client URL, because
+// the client proxies /api/* to this server)
+const authUrl = process.env.BETTER_AUTH_URL || clientUrl;
 
 // ---------- MongoDB connection ----------
 const uri = `mongodb+srv://${process.env.DB_USER}:${process.env.DB_PASS}@cluster0.rsp6gjh.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0`;
@@ -30,7 +33,7 @@ const bookingsCollection = db.collection("bookings");
 
 // ---------- Better Auth (Google login) ----------
 // The frontend sends /api/* requests to this server (Next.js rewrites),
-// so the Google callback URL is: CLIENT_URL/api/ba/callback/google
+// so the Google callback URL is: BETTER_AUTH_URL/api/ba/callback/google
 const hasGoogleKeys = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
 
 // Better Auth is only used for the "Continue with Google" button.
@@ -49,10 +52,10 @@ async function getAuth() {
 
   auth = betterAuth({
     database: mongodbAdapter(db, { client }),
-    baseURL: clientUrl,
+    baseURL: authUrl,
     basePath: "/api/ba",
     secret: process.env.BETTER_AUTH_SECRET,
-    trustedOrigins: [clientUrl],
+    trustedOrigins: [clientUrl, authUrl],
     // Google is turned on only when both keys are in the .env file
     socialProviders: hasGoogleKeys
       ? {
