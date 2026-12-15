@@ -2,7 +2,8 @@ require("dotenv").config();
 const express = require("express");
 const cors = require("cors");
 const cookieParser = require("cookie-parser");
-const jwt = require("jsonwebtoken");
+// jose is used to sign and verify the JWT (HS256)
+const { SignJWT, jwtVerify } = require("jose");
 const bcrypt = require("bcryptjs");
 const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
 
@@ -88,28 +89,45 @@ const cookieOptions = {
   sameSite: "strict",
 };
 
-// Check the JWT token from the cookie
-const verifyToken = (req, res, next) => {
-  const token = req.cookies?.token;
+// jose needs the secret as bytes
+const jwtSecret = new TextEncoder().encode(process.env.JWT_SECRET);
 
+// Read the JWT from the cookie. Returns the userId, or null if the token
+// is missing, wrong or expired.
+const getUserIdFromToken = async (token) => {
   if (!token) {
+    return null;
+  }
+
+  try {
+    const { payload } = await jwtVerify(token, jwtSecret, { algorithms: ["HS256"] });
+    return payload.userId || null;
+  } catch (error) {
+    return null;
+  }
+};
+
+// authMiddleware: used on every private route
+// Reads req.cookies.token, verifies the JWT, sets req.user = { id }
+// and sends 401 Unauthorized when the token is invalid or expired.
+const authMiddleware = async (req, res, next) => {
+  const userId = await getUserIdFromToken(req.cookies?.token);
+
+  if (!userId) {
     return res.status(401).send({ message: "Unauthorized access" });
   }
 
-  jwt.verify(token, process.env.JWT_SECRET, (error, decoded) => {
-    if (error) {
-      return res.status(401).send({ message: "Unauthorized access" });
-    }
-    req.user = { id: decoded.userId };
-    next();
-  });
+  req.user = { id: userId };
+  next();
 };
 
-// Create a token and save it in the cookie
-const sendTokenCookie = (res, user) => {
-  const token = jwt.sign({ userId: user._id.toString() }, process.env.JWT_SECRET, {
-    expiresIn: "7d",
-  });
+// Create a token with { userId } and save it in the HTTP-only cookie
+const sendTokenCookie = async (res, user) => {
+  const token = await new SignJWT({ userId: user._id.toString() })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime("7d")
+    .sign(jwtSecret);
 
   res.cookie("token", token, {
     ...cookieOptions,
@@ -262,7 +280,7 @@ app.post("/api/auth/login", async (req, res) => {
     return res.status(401).send({ message: "Invalid email or password" });
   }
 
-  sendTokenCookie(res, user);
+  await sendTokenCookie(res, user);
   res.send({ message: "Login successful", user: getPublicUser(user) });
 });
 
@@ -270,16 +288,12 @@ app.post("/api/auth/login", async (req, res) => {
 // A visitor who is not logged in gets { user: null } instead of a 401 error,
 // so the browser console stays clean on every page load.
 app.get("/api/auth/me", async (req, res) => {
-  const token = req.cookies?.token;
-  if (!token) {
-    return res.send({ user: null });
-  }
-
-  let userId = "";
-  try {
-    userId = jwt.verify(token, process.env.JWT_SECRET).userId;
-  } catch (error) {
-    res.clearCookie("token", cookieOptions);
+  const userId = await getUserIdFromToken(req.cookies?.token);
+  if (!userId) {
+    // remove a broken or expired cookie
+    if (req.cookies?.token) {
+      res.clearCookie("token", cookieOptions);
+    }
     return res.send({ user: null });
   }
 
@@ -317,7 +331,7 @@ app.post("/api/auth/google", async (req, res) => {
     user = { ...newUser, _id: result.insertedId };
   }
 
-  sendTokenCookie(res, user);
+  await sendTokenCookie(res, user);
   res.send({ message: "Login successful", user: getPublicUser(user) });
 });
 
@@ -398,7 +412,7 @@ app.get("/api/rooms/:id", async (req, res) => {
 });
 
 // Rooms of the logged in user (My Listings)
-app.get("/api/my-rooms", verifyToken, async (req, res) => {
+app.get("/api/my-rooms", authMiddleware, async (req, res) => {
   const rooms = await roomsCollection
     .find({ ownerId: req.user.id })
     .sort({ createdAt: -1 })
@@ -407,7 +421,7 @@ app.get("/api/my-rooms", verifyToken, async (req, res) => {
 });
 
 // Add a new room (the logged in user becomes the owner)
-app.post("/api/rooms", verifyToken, async (req, res) => {
+app.post("/api/rooms", authMiddleware, async (req, res) => {
   const room = getRoomFromBody(req.body);
 
   const errorMessage = checkRoom(room);
@@ -434,7 +448,7 @@ app.post("/api/rooms", verifyToken, async (req, res) => {
 });
 
 // Update a room (owner only)
-app.put("/api/rooms/:id", verifyToken, async (req, res) => {
+app.put("/api/rooms/:id", authMiddleware, async (req, res) => {
   const id = req.params.id;
 
   if (!ObjectId.isValid(id)) {
@@ -473,7 +487,7 @@ app.put("/api/rooms/:id", verifyToken, async (req, res) => {
 });
 
 // Delete a room (owner only)
-app.delete("/api/rooms/:id", verifyToken, async (req, res) => {
+app.delete("/api/rooms/:id", authMiddleware, async (req, res) => {
   const id = req.params.id;
 
   if (!ObjectId.isValid(id)) {
@@ -508,7 +522,7 @@ app.delete("/api/rooms/:id", verifyToken, async (req, res) => {
 // ===============================
 
 // Book a room
-app.post("/api/bookings", verifyToken, async (req, res) => {
+app.post("/api/bookings", authMiddleware, async (req, res) => {
   const { roomId, date, startTime, endTime, note } = req.body;
 
   if (!roomId || !date || !startTime || !endTime) {
@@ -597,7 +611,7 @@ app.post("/api/bookings", verifyToken, async (req, res) => {
 });
 
 // My bookings with room data (name, image, floor)
-app.get("/api/my-bookings", verifyToken, async (req, res) => {
+app.get("/api/my-bookings", authMiddleware, async (req, res) => {
   const bookings = await bookingsCollection
     .aggregate([
       { $match: { userId: req.user.id } },
@@ -627,7 +641,7 @@ app.get("/api/my-bookings", verifyToken, async (req, res) => {
 });
 
 // Cancel a booking
-app.patch("/api/bookings/:id/cancel", verifyToken, async (req, res) => {
+app.patch("/api/bookings/:id/cancel", authMiddleware, async (req, res) => {
   const id = req.params.id;
 
   if (!ObjectId.isValid(id)) {
