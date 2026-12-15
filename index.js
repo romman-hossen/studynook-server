@@ -44,6 +44,23 @@ const cookieOptions = {
   sameSite: "strict",
 };
 
+// Check the JWT token from the cookie
+const verifyToken = (req, res, next) => {
+  const token = req.cookies?.token;
+
+  if (!token) {
+    return res.status(401).send({ message: "Unauthorized access" });
+  }
+
+  jwt.verify(token, process.env.JWT_SECRET, (error, decoded) => {
+    if (error) {
+      return res.status(401).send({ message: "Unauthorized access" });
+    }
+    req.user = { id: decoded.userId };
+    next();
+  });
+};
+
 // Create a token and save it in the cookie
 const sendTokenCookie = (res, user) => {
   const token = jwt.sign({ userId: user._id.toString() }, process.env.JWT_SECRET, {
@@ -147,6 +164,23 @@ app.post("/api/auth/login", async (req, res) => {
 
   sendTokenCookie(res, user);
   res.send({ message: "Login successful", user: getPublicUser(user) });
+});
+
+// Get the logged in user (used when the page reloads)
+app.get("/api/auth/me", verifyToken, async (req, res) => {
+  const user = await usersCollection.findOne({ _id: new ObjectId(req.user.id) });
+
+  if (!user) {
+    return res.status(401).send({ message: "Unauthorized access" });
+  }
+
+  res.send({ user: getPublicUser(user) });
+});
+
+// Logout: remove the token cookie
+app.post("/api/auth/logout", (req, res) => {
+  res.clearCookie("token", cookieOptions);
+  res.send({ message: "Logged out successfully" });
 });
 
 // ===============================
