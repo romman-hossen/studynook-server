@@ -44,7 +44,7 @@ Demo login: `demo@studynook.com` / `Password1`
 | POST | `/api/auth/register` | Create an account |
 | POST | `/api/auth/login` | Login, sets the cookie |
 | POST | `/api/auth/google` | Finish Google login, sets the cookie |
-| GET 🔒 | `/api/auth/me` | Current user |
+| GET | `/api/auth/me` | Current user (or `null` when logged out) |
 | POST | `/api/auth/logout` | Clears the cookie |
 | GET | `/api/stats` | Room, booking and user counts |
 | GET | `/api/rooms/latest` | Newest 6 rooms |

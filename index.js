@@ -253,14 +253,24 @@ app.post("/api/auth/login", async (req, res) => {
 });
 
 // Get the logged in user (used when the page reloads)
-app.get("/api/auth/me", verifyToken, async (req, res) => {
-  const user = await usersCollection.findOne({ _id: new ObjectId(req.user.id) });
-
-  if (!user) {
-    return res.status(401).send({ message: "Unauthorized access" });
+// A visitor who is not logged in gets { user: null } instead of a 401 error,
+// so the browser console stays clean on every page load.
+app.get("/api/auth/me", async (req, res) => {
+  const token = req.cookies?.token;
+  if (!token) {
+    return res.send({ user: null });
   }
 
-  res.send({ user: getPublicUser(user) });
+  let userId = "";
+  try {
+    userId = jwt.verify(token, process.env.JWT_SECRET).userId;
+  } catch (error) {
+    res.clearCookie("token", cookieOptions);
+    return res.send({ user: null });
+  }
+
+  const user = await usersCollection.findOne({ _id: new ObjectId(userId) });
+  res.send({ user: user ? getPublicUser(user) : null });
 });
 
 // Google login: Better Auth already checked Google, now we give our own JWT
