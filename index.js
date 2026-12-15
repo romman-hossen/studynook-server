@@ -39,6 +39,60 @@ app.get("/", (req, res) => {
   res.send("StudyNook server is running");
 });
 
+// Password rule: 6+ characters, one uppercase, one lowercase
+const isStrongPassword = (password) => {
+  return password.length >= 6 && /[A-Z]/.test(password) && /[a-z]/.test(password);
+};
+
+// Simple email check: something@something.something
+const isValidEmail = (email) => {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+};
+
+// ===============================
+// AUTH ROUTES
+// ===============================
+
+// Register with email and password (does not log in)
+app.post("/api/auth/register", async (req, res) => {
+  const { name, email, photoURL, password } = req.body;
+
+  if (!name || !email || !photoURL || !password) {
+    return res.status(400).send({ message: "All fields are required" });
+  }
+
+  const userEmail = email.trim().toLowerCase();
+  if (!isValidEmail(userEmail)) {
+    return res.status(400).send({ message: "Please enter a valid email address" });
+  }
+
+  if (!isStrongPassword(password)) {
+    return res.status(400).send({
+      message: "Password needs 6+ characters, one uppercase and one lowercase letter",
+    });
+  }
+
+  const existingUser = await usersCollection.findOne({ email: userEmail });
+  if (existingUser) {
+    return res.status(400).send({ message: "This email is already registered" });
+  }
+
+  const hashedPassword = await bcrypt.hash(password, 10);
+
+  const newUser = {
+    name: name.trim(),
+    email: userEmail,
+    photoURL: photoURL.trim(),
+    password: hashedPassword,
+    provider: "email",
+    bookings: [],
+    createdAt: new Date(),
+  };
+
+  await usersCollection.insertOne(newUser);
+  res.status(201).send({ message: "Registration successful! Please login." });
+});
+
 // ===============================
 // ROOM ROUTES
 // ===============================
@@ -141,6 +195,9 @@ async function run() {
     await client.connect();
     await client.db("admin").command({ ping: 1 });
     console.log("Connected to MongoDB (Studynook database)");
+
+    // One account per email (also safe if two people sign up at the same time)
+    await usersCollection.createIndex({ email: 1 }, { unique: true });
 
     await seedRooms();
   } catch (error) {
