@@ -722,6 +722,12 @@ async function run() {
 }
 run();
 
-app.listen(port, () => {
-  console.log(`StudyNook server is running on port ${port}`);
-});
+// On Vercel the app is run for us, so we only listen on a port locally
+if (!process.env.VERCEL) {
+  app.listen(port, () => {
+    console.log(`StudyNook server is running on port ${port}`);
+  });
+}
+
+// Vercel uses this exported app
+module.exports = app;
