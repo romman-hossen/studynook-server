@@ -98,6 +98,57 @@ const isValidEmail = (email) => {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 };
 
+// Only these amenities can be saved on a room
+const ALLOWED_AMENITIES = [
+  "Whiteboard",
+  "Projector",
+  "Wi-Fi",
+  "Power Outlets",
+  "Quiet Zone",
+  "Air Conditioning",
+];
+
+// Room form fields -> room object for the database
+const getRoomFromBody = (body) => {
+  const amenities = Array.isArray(body.amenities) ? body.amenities : [];
+
+  return {
+    name: String(body.name || "").trim(),
+    description: String(body.description || "").trim(),
+    image: String(body.image || "").trim(),
+    floor: String(body.floor || "").trim(),
+    capacity: {
+      min: Number(body.capacity?.min),
+      max: Number(body.capacity?.max),
+    },
+    hourlyRate: Number(body.hourlyRate),
+    amenities: amenities.filter((item) => ALLOWED_AMENITIES.includes(item)),
+  };
+};
+
+// Returns an error message, or "" when the room is OK
+const checkRoom = (room) => {
+  if (!room.name || !room.description || !room.image || !room.floor) {
+    return "Please fill in all required fields";
+  }
+  if (room.name.length > 80) {
+    return "Room name is too long (max 80 characters)";
+  }
+  if (room.description.length < 20 || room.description.length > 1000) {
+    return "Description must be 20 to 1000 characters";
+  }
+  if (!room.image.startsWith("http://") && !room.image.startsWith("https://")) {
+    return "Image URL must start with http:// or https://";
+  }
+  if (!(room.capacity.min >= 1) || !(room.capacity.max >= room.capacity.min) || room.capacity.max > 100) {
+    return "Capacity must be between 1 and 100, and max must not be less than min";
+  }
+  if (!(room.hourlyRate >= 1) || room.hourlyRate > 1000) {
+    return "Hourly rate must be between $1 and $1000";
+  }
+  return "";
+};
+
 // ===============================
 // AUTH ROUTES
 // ===============================
@@ -237,6 +288,33 @@ app.get("/api/rooms/:id", async (req, res) => {
   }
 
   res.send(room);
+});
+
+// Add a new room (the logged in user becomes the owner)
+app.post("/api/rooms", verifyToken, async (req, res) => {
+  const room = getRoomFromBody(req.body);
+
+  const errorMessage = checkRoom(room);
+  if (errorMessage) {
+    return res.status(400).send({ message: errorMessage });
+  }
+
+  const owner = await usersCollection.findOne({ _id: new ObjectId(req.user.id) });
+  if (!owner) {
+    return res.status(401).send({ message: "Unauthorized access" });
+  }
+
+  const newRoom = {
+    ...room,
+    bookingCount: 0,
+    ownerId: req.user.id,
+    ownerName: owner.name,
+    ownerEmail: owner.email,
+    createdAt: new Date(),
+  };
+
+  const result = await roomsCollection.insertOne(newRoom);
+  res.status(201).send({ message: "Room added successfully", insertedId: result.insertedId });
 });
 
 // ===============================
