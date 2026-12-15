@@ -649,6 +649,22 @@ app.patch("/api/bookings/:id/cancel", verifyToken, async (req, res) => {
   res.send({ message: "Booking cancelled" });
 });
 
+// ---------- Unknown routes ----------
+app.use((req, res) => {
+  res.status(404).send({ message: "Route not found" });
+});
+
+// ---------- Error handler ----------
+// Express 5 sends any error from an async route here
+app.use((error, req, res, next) => {
+  // broken JSON in the request body
+  if (error.type === "entity.parse.failed") {
+    return res.status(400).send({ message: "Invalid JSON data" });
+  }
+  console.log("Server error:", error.message);
+  res.status(500).send({ message: "Something went wrong. Please try again." });
+});
+
 // ===============================
 // Insert the room cards into the database the first time
 // ===============================
