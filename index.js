@@ -326,6 +326,45 @@ app.post("/api/rooms", verifyToken, async (req, res) => {
   res.status(201).send({ message: "Room added successfully", insertedId: result.insertedId });
 });
 
+// Update a room (owner only)
+app.put("/api/rooms/:id", verifyToken, async (req, res) => {
+  const id = req.params.id;
+
+  if (!ObjectId.isValid(id)) {
+    return res.status(404).send({ message: "Room not found" });
+  }
+
+  const room = await roomsCollection.findOne({ _id: new ObjectId(id) });
+  if (!room) {
+    return res.status(404).send({ message: "Room not found" });
+  }
+
+  // Only the owner can edit
+  if (room.ownerId !== req.user.id) {
+    return res.status(403).send({ message: "You can only edit your own rooms" });
+  }
+
+  const updatedRoom = getRoomFromBody(req.body);
+
+  // If no new image is given, keep the old one
+  if (!updatedRoom.image) {
+    updatedRoom.image = room.image;
+  }
+
+  const errorMessage = checkRoom(updatedRoom);
+  if (errorMessage) {
+    return res.status(400).send({ message: errorMessage });
+  }
+
+  await roomsCollection.updateOne(
+    { _id: new ObjectId(id) },
+    { $set: { ...updatedRoom, updatedAt: new Date() } }
+  );
+
+  const savedRoom = await roomsCollection.findOne({ _id: new ObjectId(id) });
+  res.send({ message: "Room updated successfully", room: savedRoom });
+});
+
 // ===============================
 // Insert the room cards into the database the first time
 // ===============================
