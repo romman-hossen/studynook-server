@@ -1,6 +1,8 @@
 require("dotenv").config();
 const express = require("express");
 const cors = require("cors");
+const cookieParser = require("cookie-parser");
+const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
 const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
 
@@ -33,6 +35,36 @@ app.use(
   })
 );
 app.use(express.json());
+app.use(cookieParser());
+
+// Cookie settings for the JWT token
+const cookieOptions = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: "strict",
+};
+
+// Create a token and save it in the cookie
+const sendTokenCookie = (res, user) => {
+  const token = jwt.sign({ userId: user._id.toString() }, process.env.JWT_SECRET, {
+    expiresIn: "7d",
+  });
+
+  res.cookie("token", token, {
+    ...cookieOptions,
+    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+  });
+};
+
+// Never send the password to the frontend
+const getPublicUser = (user) => {
+  return {
+    _id: user._id,
+    name: user.name,
+    email: user.email,
+    photoURL: user.photoURL,
+  };
+};
 
 // ---------- Home route ----------
 app.get("/", (req, res) => {
@@ -91,6 +123,30 @@ app.post("/api/auth/register", async (req, res) => {
 
   await usersCollection.insertOne(newUser);
   res.status(201).send({ message: "Registration successful! Please login." });
+});
+
+// Login with email and password
+app.post("/api/auth/login", async (req, res) => {
+  const { email, password } = req.body;
+
+  if (!email || !password) {
+    return res.status(400).send({ message: "Email and password are required" });
+  }
+
+  const user = await usersCollection.findOne({ email: email.trim().toLowerCase() });
+
+  // Google users have no password
+  if (!user || !user.password) {
+    return res.status(401).send({ message: "Invalid email or password" });
+  }
+
+  const isMatch = await bcrypt.compare(password, user.password);
+  if (!isMatch) {
+    return res.status(401).send({ message: "Invalid email or password" });
+  }
+
+  sendTokenCookie(res, user);
+  res.send({ message: "Login successful", user: getPublicUser(user) });
 });
 
 // ===============================
