@@ -307,6 +307,16 @@ app.post("/api/auth/logout", (req, res) => {
 });
 
 // ===============================
+// STATS ROUTE (home page numbers)
+// ===============================
+app.get("/api/stats", async (req, res) => {
+  const rooms = await roomsCollection.countDocuments();
+  const bookings = await bookingsCollection.countDocuments({ status: "confirmed" });
+  const users = await usersCollection.countDocuments();
+  res.send({ rooms, bookings, users });
+});
+
+// ===============================
 // ROOM ROUTES
 // ===============================
 
