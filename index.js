@@ -494,6 +494,36 @@ app.post("/api/bookings", verifyToken, async (req, res) => {
   res.status(201).send({ message: "Room booked successfully!", insertedId: bookingId });
 });
 
+// My bookings with room data (name, image, floor)
+app.get("/api/my-bookings", verifyToken, async (req, res) => {
+  const bookings = await bookingsCollection
+    .aggregate([
+      { $match: { userId: req.user.id } },
+      { $addFields: { roomObjectId: { $toObjectId: "$roomId" } } },
+      {
+        $lookup: {
+          from: "rooms",
+          localField: "roomObjectId",
+          foreignField: "_id",
+          as: "room",
+        },
+      },
+      { $unwind: { path: "$room", preserveNullAndEmptyArrays: true } },
+      {
+        $addFields: {
+          roomName: { $ifNull: ["$room.name", "$roomName"] },
+          roomImage: "$room.image",
+          floor: "$room.floor",
+        },
+      },
+      { $project: { room: 0, roomObjectId: 0 } },
+      { $sort: { date: -1, startHour: -1 } },
+    ])
+    .toArray();
+
+  res.send(bookings);
+});
+
 // ===============================
 // Insert the room cards into the database the first time
 // ===============================
