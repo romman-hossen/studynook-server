@@ -6,11 +6,6 @@ const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
 const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
 
-// Better Auth is only used for the "Continue with Google" button
-const { betterAuth } = require("better-auth");
-const { mongodbAdapter } = require("better-auth/adapters/mongodb");
-const { toNodeHandler, fromNodeHeaders } = require("better-auth/node");
-
 const roomsData = require("./rooms.json");
 
 const app = express();
@@ -37,25 +32,44 @@ const bookingsCollection = db.collection("bookings");
 // so the Google callback URL is: CLIENT_URL/api/ba/callback/google
 const hasGoogleKeys = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
 
-const auth = betterAuth({
-  database: mongodbAdapter(db, { client }),
-  baseURL: clientUrl,
-  basePath: "/api/ba",
-  secret: process.env.BETTER_AUTH_SECRET,
-  trustedOrigins: [clientUrl],
-  // Google is turned on only when both keys are in the .env file
-  socialProviders: hasGoogleKeys
-    ? {
-        google: {
-          clientId: process.env.GOOGLE_CLIENT_ID,
-          clientSecret: process.env.GOOGLE_CLIENT_SECRET,
-        },
-      }
-    : {},
-});
+// Better Auth is only used for the "Continue with Google" button.
+// It is an ES module, so we load it with import() (require() fails on Vercel).
+let auth = null;
+let betterAuthNode = null;
+
+async function getAuth() {
+  if (auth) {
+    return auth;
+  }
+
+  const { betterAuth } = await import("better-auth");
+  const { mongodbAdapter } = await import("better-auth/adapters/mongodb");
+  betterAuthNode = await import("better-auth/node");
+
+  auth = betterAuth({
+    database: mongodbAdapter(db, { client }),
+    baseURL: clientUrl,
+    basePath: "/api/ba",
+    secret: process.env.BETTER_AUTH_SECRET,
+    trustedOrigins: [clientUrl],
+    // Google is turned on only when both keys are in the .env file
+    socialProviders: hasGoogleKeys
+      ? {
+          google: {
+            clientId: process.env.GOOGLE_CLIENT_ID,
+            clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+          },
+        }
+      : {},
+  });
+  return auth;
+}
 
 // Better Auth must be added BEFORE express.json()
-app.all("/api/ba/*splat", toNodeHandler(auth));
+app.all("/api/ba/*splat", async (req, res) => {
+  const myAuth = await getAuth();
+  return betterAuthNode.toNodeHandler(myAuth)(req, res);
+});
 
 // ---------- Middlewares ----------
 app.use(
@@ -275,8 +289,9 @@ app.get("/api/auth/me", async (req, res) => {
 
 // Google login: Better Auth already checked Google, now we give our own JWT
 app.post("/api/auth/google", async (req, res) => {
-  const session = await auth.api.getSession({
-    headers: fromNodeHeaders(req.headers),
+  const myAuth = await getAuth();
+  const session = await myAuth.api.getSession({
+    headers: betterAuthNode.fromNodeHeaders(req.headers),
   });
 
   if (!session) {
