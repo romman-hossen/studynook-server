@@ -56,6 +56,12 @@ async function getAuth() {
     basePath: "/api/ba",
     secret: process.env.BETTER_AUTH_SECRET,
     trustedOrigins: [clientUrl, authUrl],
+    // Better Auth can also sign users up and in with email and password.
+    // Everything is saved in MongoDB (user, account and session collections).
+    emailAndPassword: {
+      enabled: true,
+      minPasswordLength: 6,
+    },
     // Google is turned on only when both keys are in the .env file
     socialProviders: hasGoogleKeys
       ? {
@@ -304,7 +310,8 @@ app.get("/api/auth/me", async (req, res) => {
   res.send({ user: user ? getPublicUser(user) : null });
 });
 
-// Google login: Better Auth already checked Google, now we give our own JWT
+// Better Auth login (Google or email): Better Auth already checked the user,
+// now we give our own JWT cookie so every private route uses authMiddleware
 app.post("/api/auth/google", async (req, res) => {
   const myAuth = await getAuth();
   const session = await myAuth.api.getSession({
@@ -320,13 +327,13 @@ app.post("/api/auth/google", async (req, res) => {
 
   let user = await usersCollection.findOne({ email: userEmail });
 
-  // First time with Google -> create the user
+  // First time with Better Auth -> create the user in our users collection
   if (!user) {
     const newUser = {
       name: googleUser.name,
       email: userEmail,
       photoURL: googleUser.image || "",
-      provider: "google",
+      provider: "better-auth",
       bookings: [],
       createdAt: new Date(),
     };

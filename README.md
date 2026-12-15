@@ -9,7 +9,7 @@ REST API for **StudyNook – Library Study Room Booking**. Built with Express 5 
 ## Features
 
 - JWT (signed with **jose**) stored in an **HTTP-only cookie**; `authMiddleware` verifies it on every private route and returns 401 when it is missing, invalid or expired
-- Passwords hashed with **bcrypt**, Google login with **Better Auth** (stored in MongoDB)
+- Passwords hashed with **bcrypt**, **Better Auth** (Google and email sign-in, stored in MongoDB) that hands over the JWT cookie
 - Room CRUD with **owner-only** edit and delete
 - Search and filter with MongoDB `$regex`, `$in`, `$gte` / `$lte`
 - Latest 6 rooms with `sort()` + `limit()`
