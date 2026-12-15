@@ -290,6 +290,15 @@ app.get("/api/rooms/:id", async (req, res) => {
   res.send(room);
 });
 
+// Rooms of the logged in user (My Listings)
+app.get("/api/my-rooms", verifyToken, async (req, res) => {
+  const rooms = await roomsCollection
+    .find({ ownerId: req.user.id })
+    .sort({ createdAt: -1 })
+    .toArray();
+  res.send(rooms);
+});
+
 // Add a new room (the logged in user becomes the owner)
 app.post("/api/rooms", verifyToken, async (req, res) => {
   const room = getRoomFromBody(req.body);
