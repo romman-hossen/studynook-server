@@ -40,6 +40,32 @@ app.get("/", (req, res) => {
 });
 
 // ===============================
+// ROOM ROUTES
+// ===============================
+
+// Latest 6 rooms for the home page
+app.get("/api/rooms/latest", async (req, res) => {
+  const rooms = await roomsCollection.find().sort({ createdAt: -1 }).limit(6).toArray();
+  res.send(rooms);
+});
+
+// One room by id
+app.get("/api/rooms/:id", async (req, res) => {
+  const id = req.params.id;
+
+  if (!ObjectId.isValid(id)) {
+    return res.status(404).send({ message: "Room not found" });
+  }
+
+  const room = await roomsCollection.findOne({ _id: new ObjectId(id) });
+  if (!room) {
+    return res.status(404).send({ message: "Room not found" });
+  }
+
+  res.send(room);
+});
+
+// ===============================
 // Insert the room cards into the database the first time
 // ===============================
 async function seedRooms() {
