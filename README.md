@@ -2,7 +2,8 @@
 
 REST API for **StudyNook – Library Study Room Booking**. Built with Express 5 and MongoDB.
 
-- **Live API:** _added after deployment_
+- **Live API:** https://studynook-server-coral.vercel.app
+- **Live site:** https://studynook-client-smoky.vercel.app
 - **Client repo:** https://github.com/romman-hossen/studynook-client
 
 ## Features
