@@ -524,6 +524,54 @@ app.get("/api/my-bookings", verifyToken, async (req, res) => {
   res.send(bookings);
 });
 
+// Cancel a booking
+app.patch("/api/bookings/:id/cancel", verifyToken, async (req, res) => {
+  const id = req.params.id;
+
+  if (!ObjectId.isValid(id)) {
+    return res.status(404).send({ message: "Booking not found" });
+  }
+
+  const booking = await bookingsCollection.findOne({ _id: new ObjectId(id) });
+  if (!booking) {
+    return res.status(404).send({ message: "Booking not found" });
+  }
+
+  // Only the person who booked can cancel
+  if (booking.userId !== req.user.id) {
+    return res.status(403).send({ message: "You can only cancel your own bookings" });
+  }
+
+  if (booking.status === "cancelled") {
+    return res.status(400).send({ message: "This booking is already cancelled" });
+  }
+
+  if (booking.date < getToday()) {
+    return res.status(400).send({ message: "Past bookings cannot be cancelled" });
+  }
+
+  await bookingsCollection.updateOne(
+    { _id: new ObjectId(id) },
+    { $set: { status: "cancelled", cancelledAt: new Date() } }
+  );
+
+  // Remove booking id from the user's bookings array ($pull)
+  await usersCollection.updateOne(
+    { _id: new ObjectId(req.user.id) },
+    { $pull: { bookings: id } }
+  );
+
+  // Room booking count -1 ($inc)
+  if (ObjectId.isValid(booking.roomId)) {
+    await roomsCollection.updateOne(
+      { _id: new ObjectId(booking.roomId) },
+      { $inc: { bookingCount: -1 } }
+    );
+  }
+
+  res.send({ message: "Booking cancelled" });
+});
+
 // ===============================
 // Insert the room cards into the database the first time
 // ===============================
